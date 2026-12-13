@@ -105,6 +105,19 @@ a few parts from what it generated. What I changed from ML intern's code:
 
 I decided to let Gemini to sum up my changes rather than in sentence format for directness and clarity, but overall I grounded its changes on
 my project design where I also had to understand its code thoroughly. It did fairly well in using my own mental model, except that it also
-had its own design choice. Overall, it is a nice teamwork with an AI agent where I still exercise my human judgment and evaluation, albeit you
+had its own design choice.
+
+Overall, it is a nice teamwork with an AI agent where I still exercise my human judgment and evaluation, albeit you
 really have to filter the noise of having to read a huge paragraph, and reverse-engineer the intent behind what the 
 agent generated. ```main.py``` is 85% done but I'll take a break today. 
+
+## December 13, 2026 -
+
+Yesterday I wasn't able to fully complete the codebase since it was already late at night and I was going through constant refactoring. I had to refactor
+because I had a different data model as what ML intern generated, and it also had to comply with the architecture I chose once again. Today however, I went through
+approximately ~2.5 hours session of refactoring and re-architecting the loop strcture around the main.py pipeline from training -> inferencing -> evaluating, I had to make
+sure that the data path flows correctly and is aligned to my mental model, otherwise it'd be hard to debug if I just run what ML intern wrote. I mainly re-architected 
+```main.py``` from scratch, replacing ML intern's structure. I also impemented dataclasses to organize the codebase and avoid numerous dictionaries: ```EvalResult``` dataclass, ```MethodResults``` dataclass, ```Accuracies``` dataclass.
+The ```main.py``` pipeline used to iterate over dictionary items 3 times starting, with the ```pipeline()``` being the outermost loop which is now ```learning_rate_pipeline```.
+I borrowed its original structure and refactored to it the same 3-loop structure but anchoring the entire loop to the learning rate list such that 
+per each learning rate completed, 1x LoRA Adapter & 1x DoRA adapter are both trained and evaluated per seed: [3, 42, 7].
