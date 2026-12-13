@@ -1,46 +1,64 @@
+import torch
+import random
+import statistics
 import numpy as np
 
-import (
-    torch, 
-    json, 
-    random, 
-    subprocess, 
-    sys
-)
-
+from dataclasses import dataclass
 from datasets import load_dataset
 
-from transformers import (
-    AutoModelForCausalLM, 
-    AutoTokenizer, 
-    peft, 
-    set_seed, 
-)
+from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
 
 from peft import (
-    get_peft_method,
-    PeftModel
+    get_peft_model,
+    PeftModel,
 )
 
-import deepspeed
+from train import (
+    train_run,
+    tokenize_function,
+)
 
-from .lora import lora_configurer
-from .train import train, tokenize_function
-from .utils import json_logger, eval
+from lora import lora_configurer
 
-# -----------------------------------
+from utils import (
+    eval,
+    get_score,
+)
 
+# -----------------------------------------------------------------------------------------
 
-# As the task proposes, we seed everything with 3
 random.seed(3)
 np.random.seed(3)
 set_seed(3)
 
+LR: list[complex] = [2.00e-06, 3.56e-06, 6.32e-06, 1.12e-05, 2.00e-05, 3.56e-05,
+        6.32e-05, 1.12e-04, 2.00e-04, 3.56e-04, 6.32e-04, 1.12e-03, 2.00e-03,
+    ]
+
+@dataclass
+class EvalResult:
+    method: str
+    best_lr: float
+    mean: float
+    std: float
+
+@dataclass
+class MethodResults:
+    seed: int
+    adapter_path: str
+
+@dataclass
+class TrainedModels:
+    LoRA: list[MethodResults]   # trained LoRA per seed
+    DoRA: list[MethodResults]   # trained DoRA per seed
+
+SEEDS = [3, 42, 7]
+
 MODEL_NAME = "Qwen/Qwen3-0.6B-Base"
 MODEL = AutoModelForCausalLM.from_pretrained(
-    "Qwen/Qwen3-0.6B-Base", 
+    MODEL_NAME,
     attn_implementation="flash_attention_2",
-    dtype=torch.bfloat16, 
+    dtype=torch.bfloat16,
     device_map="auto"
 )
 
@@ -62,76 +80,102 @@ MATH_DS = MATH_DS.map(
     batched=True
 )
 
-MATH_DS = MATH_DS.map(tokenize_function, batched=True)
+MATH_DS = MATH_DS.map(tokenize_function, batched=True, fn_kwargs={"tokenizer": TOKENIZER})
 
-"""
-The AdamW optimizer config uses the committed config json from
-the official repository.
+# -----------------------------------------------------------------------------------------
 
-The learning rate used is from the Table 7 claim
+def method_train_pipeline(model, rate, ds, tokenizer) -> TrainedModels:
 
-"https://github.com/yuang-lee/lr-matters-lora/blob/main/run-lora/configs/ds_config_zero3.json"
-
-"""
-
-LR = [2.00e-06, 3.56e-06, 6.32e-06, 1.12e-05, 2.00e-05, 3.56e-05, 
-    6.32e-05, 1.12e-04, 2.00e-04, 3.56e-04, 6.32e-04, 1.12e-03, 2.00e-03,
-]
-
-def method_run(rate):
-
-    # [LoRA result, DoRA result]
-    method_result = None
+    method_result: TrainedModels = TrainedModels(LoRA=[], DoRA=[])
 
     for method in ["LoRA", "DoRA"]:
 
-        method_result.append(train(
-            model=get_peft_model(MODEL, lora_configurer(method)),
-            lr=rate,
-            method=method,
-            ds=MATH_DS
-        ))
+        for seed in SEEDS:
+
+            adapter_path = train_run(model, rate, method, ds, tokenizer, seed)
+            train_result = MethodResults(seed=seed, adapter_path=adapter_path)
+
+            if method == "LoRA":
+                method_result.LoRA.append(train_result)
+            elif method == "DoRA":
+                method_result.DoRA.append(train_result)
 
     return method_result
 
-def pipeline() -> dict[str, tuple[PeftModel, PeftModel]]:
 
-    # {"2.00e-06": (LoRAModel, DoRAModel)}
-    trained_models: dict[str, tuple[PeftModel, PeftModel]] = {}
+def learning_rate_pipeline() -> dict[complex, TrainedModels]:
+
+    # {rate: TrainedModels}
+    trained_models: dict[complex, TrainedModels] = {}
 
     for rate in LR:
-        
-        lr_trained_models = method_run(rate)
-
-        if rate not in trained_models:
-            trained_models[rate] = None
-        elif rate in trained_models:
-            trained_models[rate] = (lr_trained_models[0], lr_trained_models[1])
+        trained_models[rate] = method_train_pipeline(MODEL, rate, MATH_DS, TOKENIZER)
 
     return trained_models
 
-if __name__ == "main": 
 
-    trained_models = pipeline()
+if __name__ == "__main__":     
 
-    # {"2.00e-06": {LoRAModel: (21.48, 0.53), DoRAModel: (36.84, 0.86))}
-    eval_accuracy_result: dict[str, dict[str, tuple[float, float]]] = {}
+    trained_models: dict[complex, TrainedModels] = learning_rate_pipeline()
 
-    for lr_correspondence, peft_models in trained_models.items():
+    summary: dict[str, dict[float, tuple[float, float]]] = {"LoRA": {}, "DoRA": {}}
 
-        if lr_correspondence in LR:
+    for learning_rate in LR:
 
-            LoRAModel, DoRAModel = peft_models
+        seed_scores: dict[str, list[float]] = {"LoRA": [], "DoRA": []}
 
-            got_lorapeft = PeftModel.from_pretrained(MODEL, LoRAModel)
-            got_dorapeft = PeftModel.from_pretrained(MODEL, DoRAModel)
+        for method in ["LoRA", "DoRA"]:
 
-            if lr_correspondence not in trained_models:
-                trained_models[lr_correspondence] = None
-            elif lr_correspondence in trained_models:
-                trained_models[lr_correspondence] = (
-                    eval(got_lorapeft, TOKENIZER, GSM_DS),
-                    eval(got_dorapeft, TOKENIZER, GSM_DS)
+            config_list: list[MethodResults] = getattr(trained_models[learning_rate], method)
+
+            for config in config_list:
+
+                peft_adapter = PeftModel.from_pretrained(MODEL, config.adapter_path)
+
+                eval_out = eval(
+                    peft_adapter,
+                    TOKENIZER,
+                    GSM_DS,
+                    f"./{method}_{learning_rate}_{config.seed}_response.jsonl",
                 )
 
-    print(eval_accuracy_result)
+                seed_scores[method].append(get_score(learning_rate, method, GSM_DS, eval_out)["score"])
+
+                del peft_adapter
+                torch.cuda.empty_cache()
+
+        lora_scores = seed_scores["LoRA"]
+        dora_scores = seed_scores["DoRA"]
+
+        summary["LoRA"][learning_rate] = (
+            round(statistics.mean(lora_scores), 2),
+            round(statistics.stdev(lora_scores), 2) if len(lora_scores) > 1 else 0.0,
+        )
+
+        summary["DoRA"][learning_rate] = (
+            round(statistics.mean(dora_scores), 2),
+            round(statistics.stdev(dora_scores), 2) if len(dora_scores) > 1 else 0.0,
+        )
+
+    results: list[EvalResult] = []
+
+    for method, rate_scores in summary.items():
+
+        best_rate = max(rate_scores, key=lambda rate: rate_scores[rate][0])
+        best_mean, best_std = rate_scores[best_rate]
+
+        results.append(EvalResult(
+            method=method,
+            best_lr=best_rate,
+            mean=best_mean,
+            std=best_std,
+        ))
+
+        print(f"{method}: best LR = {best_rate}, score = {best_mean} ± {best_std}")
+
+    lora_result = [r for r in results if r.method == "LoRA"][0]
+    dora_result = [r for r in results if r.method == "DoRA"][0]
+
+    gap = abs(lora_result.mean - dora_result.mean)
+    print(f"LoRA vs DoRA peak gap = {gap:.2f} points (claim threshold = 0.43)")
+    print("within 0.43 — consistent with the claim" if gap <= 0.43 else "exceeds 0.43 — diverges from the claim")
