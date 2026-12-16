@@ -37,20 +37,26 @@ LR: list[complex] = [2.00e-06, 3.56e-06, 6.32e-06, 1.12e-05, 2.00e-05, 3.56e-05,
 
 @dataclass
 class EvalResult:
-    method: str
-    best_lr: float
-    mean: float
-    std: float
+    method:             str
+    best_lr:            float
+    mean:               float
+    std:                float
+
+@dataclass
+class Accuracies:
+    GSM8K:              float
+    Math:               float
+    Score:              float
 
 @dataclass
 class MethodResults:
-    seed: int
-    adapter_path: str
+    seed:               int
+    adapter_path:       str
 
 @dataclass
 class TrainedModels:
-    LoRA: list[MethodResults]   # trained LoRA per seed
-    DoRA: list[MethodResults]   # trained DoRA per seed
+    LoRA:               list[MethodResults]   # trained LoRA per seed
+    DoRA:               list[MethodResults]   # trained DoRA per seed
 
 SEEDS = [3, 42, 7]
 
