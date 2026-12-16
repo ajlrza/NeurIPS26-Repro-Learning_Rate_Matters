@@ -1,7 +1,6 @@
 import torch
 from transformers import Trainer, TrainingArguments
 
-
 def tokenize_function(ds, tokenizer):
 
     full_text = [
@@ -33,7 +32,7 @@ def train_run(model, lr, method, ds, tokenizer, seed) -> str:
             optim="adamw_torch",
             bf16=True,
             lr_scheduler_type="cosine",
-            warmup_ratio=0.03,
+            warmup_steps=0.03,
             weight_decay=0.0,
             save_strategy="no",
             learning_rate=lr,
@@ -44,6 +43,6 @@ def train_run(model, lr, method, ds, tokenizer, seed) -> str:
     )
 
     trainer.train()
-    trainer.save_model(f"./trained_models/Qwen3-0.6B-Base_{lr}_{method}_seed{seed}")
+    trainer.save_model(f"./{method}_{lr}_seed{seed}_training_output" )
 
-    return f"./trained_models/Qwen3-0.6B-Base_{lr}_{method}_seed{seed}"   
+    return f"./{method}_{lr}_seed{seed}_training_output"  
