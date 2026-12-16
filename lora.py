@@ -4,8 +4,7 @@ from peft import (
     PeftModel
 )
 
-
-def lora_configurer(method, init=True):
+def lora_configurer(method):
 
     if method == "DoRA":
 
@@ -17,7 +16,7 @@ def lora_configurer(method, init=True):
             lora_alpha=128,
             use_dora=True,
             lora_dropout=0.0,
-            bias="None",
+            bias="none",
             init_lora_weights=True 
         )
 
@@ -28,6 +27,6 @@ def lora_configurer(method, init=True):
         r=128,
         lora_alpha=128,
         lora_dropout=0.0,
-        bias="None",
+        bias="none",
         init_lora_weights=True 
     )
