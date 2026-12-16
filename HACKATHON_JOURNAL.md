@@ -121,3 +121,38 @@ sure that the data path flows correctly and is aligned to my mental model, other
 The ```main.py``` pipeline used to iterate over dictionary items 3 times starting, with the ```pipeline()``` being the outermost loop which is now ```learning_rate_pipeline```.
 I borrowed its original structure and refactored to it the same 3-loop structure but anchoring the entire loop to the learning rate list such that 
 per each learning rate completed, 1x LoRA Adapter & 1x DoRA adapter are both trained and evaluated per seed: [3, 42, 7].
+
+## December 15, 2026 -
+
+I decided not to work on the reproducing yesterday since the hackathon was extended until today. I have to say that all is well now, the codebase is complete,
+and I attempted to do smoke run yesterday in Kaggle first by choice to save up credits. But that's when I encountered bottlenecks both from the GPU architecture
+provided by Kaggle as well as the session storage which was caused by my own oversight. **1**. During my attempt in smoke runs, the attention implementation I had
+was ```flash_attention2``` which is from the paper itself. But, I was using the Turing architecture; specifically T4. I ran on to it, and saw on the error mentioning
+flash_attention2 so I wondered if there was a mismatch in the configuration and realized that it is the GPU architecture I was using after finding out about
+"compute capabilities". So I switched to ```sdpa``` for smoke run purposes only. **2**. Once everything is well, I realized the model training steps were too slow, 
+in a way that there were a lot of rows to be trained on, and I further realized the economics on how the learning rate - N=13 would be iterated on the 2 methods per N=3 seeds - [3, 42, 7] 
+
+![image](https://cdn-uploads.huggingface.co/production/uploads/68ca9f0b20f136bdc144d359/RQ-YFy60e4ehC3otIGP54.png)
+While trying to debug **2** on this day, I was listening to a Japanese VTuber
+perform ASMR, so I'm surprised I'm able to debug all throughout while absorbing unfamiliar language in my brain.
+
+And then a new one again, today **3** - adapter_config.json cannot be found on a given directory path. This one was a bit intuitive for me, but my intuition followed
+a few steps -> the error was trying to search for a json file for "adapter_config" -> I had worked with it before, from SFTTrainer -> from the error traces I noticed
+that they weren't from my code, none pointed to my code and rather on the dependencies so it's not coming from my logic -> Since there were no errors pointing
+to my own code, and instead I saw "PEFT" so I thought, LoRA? -> and I tried connecting the dots "no error traces pointing to my code" + "can't find json config"
++ "experience with SFTTrainer" + "the error traces points to a code mentioning PEFT" = LoRA configuration was not instantiated in training. I'm surprised ML
+intern did not catch this one until I'd run into such an error.
+
+
+## December 16, 2026 -
+**Personal Takeaway:** AI agents are helpful in mundane, and labor tasks that are deterministic and are not open-ended by nature. Ambiguity
+creates hard-to-trace actions from AI agents therefore prompting must be specific and direct. Handing out everything to agents will
+introduce technical debts and delay. Therefore verification is important before another prompting and task-handoff to agents. I noticed
+these in: 1. coding tasks, 2. problem-solving, and 3. collaboration. They have their own agendas and at times may fail to pick up
+nuances or contexts coming from the human unless explicitly stated. Vibe-coding is also a trap for inexperienced people, to learn
+how to drive one must learn how to steer a vehicle - same goes with agents. Letting it code for you without knowing how to code
+is something most people tend to encourage. And with my first-hand experience, I feel that programming from scratch and problem-solving
+without AI assistance matters more than ever.
+
+**What I learned**: Workflow in reproducing papers, LoRA methods, architecting experiment pipelines, GPU architectures, managing memory, literature analysis relative
+to codebase.
